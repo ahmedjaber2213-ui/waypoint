@@ -19,10 +19,10 @@ jobs:
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 
       - name: Build Rust core
-        run: bash rust-core/scripts/build-xcframework.sh
+        run: zsh rust-core/scripts/build-xcframework.sh
 
       - name: Bundle developer disk image (optional)
-        run: bash app/scripts/bundle-ddi.sh || echo "::warning::DDI was not bundled"
+        run: zsh app/scripts/bundle-ddi.sh || echo "::warning::DDI was not bundled"
 
       - name: Generate Xcode project
         run: |
