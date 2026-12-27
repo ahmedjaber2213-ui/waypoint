@@ -1,0 +1,54 @@
+name: Build A7MG IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          brew install xcodegen cmake
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      - name: Build Rust core
+        run: bash rust-core/scripts/build-xcframework.sh
+
+      - name: Bundle developer disk image (optional)
+        run: bash app/scripts/bundle-ddi.sh || echo "::warning::DDI was not bundled"
+
+      - name: Generate Xcode project
+        run: |
+          cp app/Config/Local.xcconfig.example app/Config/Local.xcconfig
+          cd app && xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          cd app
+          xcodebuild -project Waypoint.xcodeproj -scheme Waypoint \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Rename to A7MG and package
+        run: |
+          APP=$(find "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP"
+          PLIST="$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName A7MG" "$PLIST" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string A7MG" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.a7mg.location" "$PLIST"
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry A7MG.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: A7MG-ipa
+          path: A7MG.ipa
