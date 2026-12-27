@@ -24,6 +24,9 @@ jobs:
       - name: Bundle developer disk image (optional)
         run: zsh app/scripts/bundle-ddi.sh || echo "::warning::DDI was not bundled"
 
+      - name: Arabic and icon
+        run: python3 a7m.py
+
       - name: Generate Xcode project
         run: |
           cp app/Config/Local.xcconfig.example app/Config/Local.xcconfig
@@ -39,19 +42,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
 
-      - name: Rename to A7MG and package
+      - name: Package A7M
         run: |
           APP=$(find "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -n 1)
           test -n "$APP"
-          PLIST="$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName A7MG" "$PLIST" 2>/dev/null \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string A7MG" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.a7mg.location" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.rsj.ss5i6c" "$APP/Info.plist"
           mkdir Payload
           cp -R "$APP" Payload/
-          zip -qry A7MG.ipa Payload
+          zip -qry A7M.ipa Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: A7MG-ipa
-          path: A7MG.ipa
+          name: A7M-ipa
+          path: A7M.ipa
