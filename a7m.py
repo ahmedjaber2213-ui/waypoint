@@ -93,3 +93,147 @@ y.write_text(s)
 d=pathlib.Path('app/Waypoint/Assets.xcassets/AppIcon.appiconset'); d.mkdir(parents=True,exist_ok=True)
 shutil.copy('A7M-icon.png',d/'icon.png')
 (d/'Contents.json').write_text(json.dumps({"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}))
+
+# ---- favorites folders + nicer main screen ----
+def patch(path, old, new):
+    p=pathlib.Path(path); s=p.read_text()
+    assert old in s, f'{path}: missing {old!r}'
+    p.write_text(s.replace(old,new,1))
+S='app/Waypoint/Places/SavedPlaces.swift'
+patch(S,'    var longitude: Double\n','    var longitude: Double\n    var category: String? = nil\n\n    var folder: PlaceFolder { PlaceFolder(rawValue: category ?? "") ?? .other }\n')
+patch(S,'    func rename(','    func setFolder(_ id: SavedPlace.ID, _ folder: PlaceFolder) {\n        guard let i = places.firstIndex(where: { $0.id == id }) else { return }\n        places[i].category = folder.rawValue\n        save()\n    }\n\n    func rename(')
+patch(S,'struct SavedPlace:','''enum PlaceFolder: String, CaseIterable, Identifiable {
+    case home, work, travel, food, other
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .home: "البيت"
+        case .work: "العمل"
+        case .travel: "السفر"
+        case .food: "المطاعم والمقاهي"
+        case .other: "أخرى"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .home: "house.fill"
+        case .work: "briefcase.fill"
+        case .travel: "airplane"
+        case .food: "cup.and.saucer.fill"
+        case .other: "star.fill"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .home: .teal
+        case .work: .indigo
+        case .travel: .orange
+        case .food: .pink
+        case .other: .yellow
+        }
+    }
+}
+
+struct SavedPlace:''')
+patch(S,'import Foundation','import Foundation\nimport SwiftUI')
+pathlib.Path('app/Waypoint/Places/PlacesView.swift').write_text('''import SwiftUI
+
+struct PlacesView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var renaming: SavedPlace?
+    @State private var newName = ""
+
+    private func items(_ folder: PlaceFolder) -> [SavedPlace] {
+        model.places.places.filter { $0.folder == folder && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if model.places.places.isEmpty {
+                    ContentUnavailableView("لا توجد أماكن محفوظة", systemImage: "folder",
+                                           description: Text("ضع دبوساً على الخريطة واضغط النجمة."))
+                }
+                ForEach(PlaceFolder.allCases) { folder in
+                    let list = items(folder)
+                    if !list.isEmpty {
+                        Section {
+                            ForEach(list) { row($0) }
+                        } header: {
+                            Label("\\(folder.title) (\\(list.count))", systemImage: folder.icon)
+                                .foregroundStyle(folder.color)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "ابحث بالاسم")
+            .navigationTitle("المحفوظات")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } }
+            }
+            .alert("تعديل الاسم", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("الاسم", text: $newName)
+                Button("حفظ") { if let p = renaming, !newName.isEmpty { model.places.rename(p.id, to: newName) } }
+                Button("إلغاء", role: .cancel) {}
+            }
+        }
+    }
+
+    private func row(_ p: SavedPlace) -> some View {
+        Button {
+            model.dropPin(at: p.coordinate, title: p.name, recenter: true)
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: p.folder.icon)
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(p.folder.color.gradient, in: RoundedRectangle(cornerRadius: 9))
+                VStack(alignment: .leading) {
+                    Text(p.name).foregroundStyle(.primary)
+                    Text(p.coordinate.formatted).font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .contextMenu {
+            Menu("نقل إلى مجلد", systemImage: "folder") {
+                ForEach(PlaceFolder.allCases) { f in
+                    Button(f.title, systemImage: f.icon) { model.places.setFolder(p.id, f) }
+                }
+            }
+            Button("تعديل الاسم", systemImage: "pencil") { newName = p.name; renaming = p }
+        }
+        .swipeActions {
+            Button("حذف", role: .destructive) {
+                if let i = model.places.places.firstIndex(where: { $0.id == p.id }) {
+                    model.places.remove(at: IndexSet(integer: i))
+                }
+            }
+        }
+    }
+}
+''')
+Q='app/Waypoint/Places/QuickPlacesBar.swift'
+patch(Q,'active ? "location.fill" : "star.fill"','active ? "location.fill" : place.folder.icon')
+C='app/Waypoint/Map/ContentView.swift'
+patch(C,'    @State private var showPlaces = false\n','    @State private var showPlaces = false\n    @AppStorage("satellite") private var satellite = false\n')
+patch(C,'            .mapControls {','            .mapStyle(satellite ? .hybrid : .standard)\n            .mapControls {')
+patch(C,'                Menu {\n','''                VStack(spacing: 8) {
+                Button { showPlaces = true } label: {
+                    Image(systemName: "folder.fill").frame(width: 20, height: 20)
+                        .padding(12).background(.regularMaterial, in: Circle())
+                }
+                Button { satellite.toggle() } label: {
+                    Image(systemName: satellite ? "map.fill" : "globe.asia.australia.fill").frame(width: 20, height: 20)
+                        .padding(12).background(.regularMaterial, in: Circle())
+                }
+                Menu {
+''')
+patch(C,'.accessibilityLabel(','.accessibilityLabel(')
+p=pathlib.Path(C); s=p.read_text()
+i=s.index('.accessibilityLabel('); j=s.index('\n',i)
+p.write_text(s[:j]+'\n                }'+s[j:])
+patch(C,'        .onAppear { model.onLaunch() }','        .tint(.teal)\n        .onAppear { model.onLaunch() }')
+print('ui ok')
