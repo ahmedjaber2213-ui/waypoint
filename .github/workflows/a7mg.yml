@@ -27,6 +27,9 @@ jobs:
       - name: Arabic and icon
         run: python3 a7m.py
 
+      - name: AHM interface
+        run: python3 ahm.py
+
       - name: Generate Xcode project
         run: |
           cp app/Config/Local.xcconfig.example app/Config/Local.xcconfig
